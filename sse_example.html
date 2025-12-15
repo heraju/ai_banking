@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Message SSE Stream Example</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+        }
+        .controls {
+            margin-bottom: 20px;
+            padding: 15px;
+            background: #f9f9f9;
+            border-radius: 4px;
+        }
+        input, button {
+            padding: 8px 12px;
+            margin: 5px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+        }
+        input {
+            width: 300px;
+        }
+        button {
+            background: #007bff;
+            color: white;
+            cursor: pointer;
+            border: none;
+        }
+        button:hover {
+            background: #0056b3;
+        }
+        button:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+        }
+        .status {
+            padding: 10px;
+            margin: 10px 0;
+            border-radius: 4px;
+            font-weight: bold;
+        }
+        .status.connected {
+            background: #d4edda;
+            color: #155724;
+        }
+        .status.disconnected {
+            background: #f8d7da;
+            color: #721c24;
+        }
+        .messages {
+            max-height: 600px;
+            overflow-y: auto;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            padding: 10px;
+            background: #fafafa;
+        }
+        .message {
+            margin: 10px 0;
+            padding: 10px;
+            border-left: 4px solid #007bff;
+            background: white;
+            border-radius: 4px;
+        }
+        .message.user {
+            border-left-color: #28a745;
+        }
+        .message.assistant {
+            border-left-color: #007bff;
+        }
+        .message.system {
+            border-left-color: #6c757d;
+        }
+        .message-header {
+            font-size: 12px;
+            color: #666;
+            margin-bottom: 5px;
+        }
+        .message-content {
+            margin: 5px 0;
+        }
+        .message-type {
+            display: inline-block;
+            padding: 2px 6px;
+            background: #e9ecef;
+            border-radius: 3px;
+            font-size: 11px;
+            margin-left: 5px;
+        }
+        .tool-descriptor {
+            margin-top: 10px;
+            padding: 10px;
+            background: #fff3cd;
+            border-radius: 4px;
+            font-family: monospace;
+            font-size: 12px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Message Stream (Server-Sent Events)</h1>
+        
+        <div class="controls">
+            <label>
+                Conversation ID (optional):
+                <input type="text" id="conversationId" placeholder="Leave empty for all messages">
+            </label>
+            <br>
+            <button id="connectBtn" onclick="connect()">Connect</button>
+            <button id="disconnectBtn" onclick="disconnect()" disabled>Disconnect</button>
+            <button onclick="clearMessages()">Clear Messages</button>
+        </div>
+        
+        <div id="status" class="status disconnected">Disconnected</div>
+        
+        <div class="messages" id="messages"></div>
+    </div>
+
+    <script>
+        let eventSource = null;
+        let lastEventId = null;
+
+        function connect() {
+            const conversationId = document.getElementById('conversationId').value.trim();
+            let url = 'http://localhost:8000/api/v1/messages/stream';
+            
+            if (conversationId) {
+                url += `?conversation_id=${conversationId}`;
+            }
+            
+            if (lastEventId) {
+                url += (url.includes('?') ? '&' : '?') + `last_event_id=${lastEventId}`;
+            }
+
+            eventSource = new EventSource(url);
+
+            eventSource.onopen = () => {
+                updateStatus('Connected', true);
+                document.getElementById('connectBtn').disabled = true;
+                document.getElementById('disconnectBtn').disabled = false;
+            };
+
+            eventSource.onmessage = (event) => {
+                try {
+                    const data = JSON.parse(event.data);
+                    
+                    if (data.type === 'connected') {
+                        addSystemMessage('Connected to stream', data.timestamp);
+                    } else if (data.type === 'message') {
+                        addMessage(data.data);
+                        lastEventId = event.lastEventId || data.data.id;
+                    } else if (data.type === 'error') {
+                        addSystemMessage(`Error: ${data.message}`, new Date().toISOString());
+                    }
+                } catch (e) {
+                    console.error('Error parsing event:', e);
+                }
+            };
+
+            eventSource.onerror = (error) => {
+                console.error('SSE error:', error);
+                updateStatus('Connection Error', false);
+                disconnect();
+            };
+        }
+
+        function disconnect() {
+            if (eventSource) {
+                eventSource.close();
+                eventSource = null;
+                updateStatus('Disconnected', false);
+                document.getElementById('connectBtn').disabled = false;
+                document.getElementById('disconnectBtn').disabled = true;
+                addSystemMessage('Disconnected from stream', new Date().toISOString());
+            }
+        }
+
+        function updateStatus(text, connected) {
+            const statusEl = document.getElementById('status');
+            statusEl.textContent = text;
+            statusEl.className = 'status ' + (connected ? 'connected' : 'disconnected');
+        }
+
+        function addMessage(message) {
+            const messagesDiv = document.getElementById('messages');
+            const messageDiv = document.createElement('div');
+            messageDiv.className = `message ${message.role}`;
+            
+            const header = document.createElement('div');
+            header.className = 'message-header';
+            header.innerHTML = `
+                <strong>${message.role}</strong>
+                <span class="message-type">${message.type}</span>
+                <span style="float: right;">${new Date(message.created_at).toLocaleString()}</span>
+            `;
+            
+            const content = document.createElement('div');
+            content.className = 'message-content';
+            if (message.message) {
+                content.textContent = message.message;
+            } else {
+                content.textContent = '[No message text]';
+                content.style.fontStyle = 'italic';
+                content.style.color = '#666';
+            }
+            
+            messageDiv.appendChild(header);
+            messageDiv.appendChild(content);
+            
+            if (message.tool_descriptor) {
+                const toolDiv = document.createElement('div');
+                toolDiv.className = 'tool-descriptor';
+                toolDiv.textContent = JSON.stringify(message.tool_descriptor, null, 2);
+                messageDiv.appendChild(toolDiv);
+            }
+            
+            messagesDiv.appendChild(messageDiv);
+            messagesDiv.scrollTop = messagesDiv.scrollHeight;
+        }
+
+        function addSystemMessage(text, timestamp) {
+            const messagesDiv = document.getElementById('messages');
+            const messageDiv = document.createElement('div');
+            messageDiv.className = 'message system';
+            messageDiv.innerHTML = `
+                <div class="message-header">
+                    <strong>System</strong>
+                    <span style="float: right;">${new Date(timestamp).toLocaleString()}</span>
+                </div>
+                <div class="message-content">${text}</div>
+            `;
+            messagesDiv.appendChild(messageDiv);
+            messagesDiv.scrollTop = messagesDiv.scrollHeight;
+        }
+
+        function clearMessages() {
+            document.getElementById('messages').innerHTML = '';
+        }
+
+        // Cleanup on page unload
+        window.addEventListener('beforeunload', disconnect);
+    </script>
+</body>
+</html>

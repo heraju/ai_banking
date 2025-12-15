@@ -1,0 +1,775 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Banking Chat</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        .chat-container {
+            width: 90%;
+            max-width: 800px;
+            height: 90vh;
+            background: white;
+            border-radius: 12px;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        .header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .header h1 {
+            font-size: 24px;
+            font-weight: 600;
+        }
+
+        .user-info {
+            display: flex;
+            align-items: center;
+            gap: 15px;
+        }
+
+        .user-input-group {
+            display: flex;
+            gap: 10px;
+        }
+
+        .user-input-group input {
+            padding: 8px 12px;
+            border: none;
+            border-radius: 6px;
+            font-size: 14px;
+            width: 200px;
+        }
+
+        .user-input-group button {
+            padding: 8px 16px;
+            border: none;
+            border-radius: 6px;
+            background: rgba(255, 255, 255, 0.2);
+            color: white;
+            cursor: pointer;
+            font-size: 14px;
+            transition: background 0.2s;
+        }
+
+        .user-input-group button:hover {
+            background: rgba(255, 255, 255, 0.3);
+        }
+
+        .conversation-selector {
+            padding: 15px 20px;
+            background: #f8f9fa;
+            border-bottom: 1px solid #e9ecef;
+            display: flex;
+            gap: 10px;
+            align-items: center;
+        }
+
+        .conversation-selector input {
+            flex: 1;
+            padding: 8px 12px;
+            border: 1px solid #ddd;
+            border-radius: 6px;
+            font-size: 14px;
+        }
+
+        .conversation-selector button {
+            padding: 8px 16px;
+            border: none;
+            border-radius: 6px;
+            background: #667eea;
+            color: white;
+            cursor: pointer;
+            font-size: 14px;
+            transition: background 0.2s;
+        }
+
+        .conversation-selector button:hover {
+            background: #5568d3;
+        }
+
+        .messages-container {
+            flex: 1;
+            overflow-y: auto;
+            padding: 20px;
+            background: #f8f9fa;
+        }
+
+        .message {
+            margin-bottom: 15px;
+            display: flex;
+            flex-direction: column;
+            animation: fadeIn 0.3s ease-in;
+        }
+
+        @keyframes fadeIn {
+            from {
+                opacity: 0;
+                transform: translateY(10px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        .message.user {
+            align-items: flex-end;
+        }
+
+        .message.assistant {
+            align-items: flex-start;
+        }
+
+        .message-bubble {
+            max-width: 70%;
+            padding: 12px 16px;
+            border-radius: 18px;
+            word-wrap: break-word;
+            position: relative;
+        }
+
+        .message.user .message-bubble {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border-bottom-right-radius: 4px;
+        }
+
+        .message.assistant .message-bubble {
+            background: white;
+            color: #333;
+            border: 1px solid #e9ecef;
+            border-bottom-left-radius: 4px;
+        }
+
+        .message-header {
+            font-size: 11px;
+            color: #666;
+            margin-bottom: 4px;
+            padding: 0 4px;
+        }
+
+        .message-content {
+            line-height: 1.5;
+        }
+
+        .message-type-badge {
+            display: inline-block;
+            padding: 2px 6px;
+            background: rgba(0, 0, 0, 0.1);
+            border-radius: 10px;
+            font-size: 10px;
+            margin-left: 8px;
+            font-weight: 500;
+        }
+
+        .message.user .message-type-badge {
+            background: rgba(255, 255, 255, 0.3);
+        }
+
+        .tool-descriptor {
+            margin-top: 8px;
+            padding: 8px;
+            background: #fff3cd;
+            border-radius: 6px;
+            font-family: 'Courier New', monospace;
+            font-size: 11px;
+            color: #856404;
+        }
+
+        .input-area {
+            padding: 20px;
+            background: white;
+            border-top: 1px solid #e9ecef;
+            display: flex;
+            gap: 10px;
+        }
+
+        .input-area input {
+            flex: 1;
+            padding: 12px 16px;
+            border: 1px solid #ddd;
+            border-radius: 24px;
+            font-size: 14px;
+            outline: none;
+            transition: border-color 0.2s;
+        }
+
+        .input-area input:focus {
+            border-color: #667eea;
+        }
+
+        .input-area button {
+            padding: 12px 24px;
+            border: none;
+            border-radius: 24px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            cursor: pointer;
+            font-size: 14px;
+            font-weight: 500;
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+
+        .input-area button:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(102, 126, 234, 0.4);
+        }
+
+        .input-area button:active {
+            transform: translateY(0);
+        }
+
+        .input-area button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+            transform: none;
+        }
+
+        .status-indicator {
+            display: inline-block;
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            margin-right: 8px;
+        }
+
+        .status-indicator.connected {
+            background: #28a745;
+            box-shadow: 0 0 8px #28a745;
+        }
+
+        .status-indicator.disconnected {
+            background: #dc3545;
+        }
+
+        .empty-state {
+            text-align: center;
+            color: #999;
+            padding: 40px;
+            font-size: 16px;
+        }
+
+        .loading {
+            display: inline-block;
+            width: 12px;
+            height: 12px;
+            border: 2px solid #f3f3f3;
+            border-top: 2px solid #667eea;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            margin-left: 8px;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body>
+    <div class="chat-container">
+        <div class="header">
+            <h1>💬 AI Banking Chat</h1>
+            <div class="user-info">
+                <div class="user-input-group">
+                    <input type="text" id="userIdentifier" placeholder="Your identifier (email)" value="">
+                    <button onclick="setUser()">Set User</button>
+                </div>
+                <div>
+                    <span class="status-indicator disconnected" id="statusIndicator"></span>
+                    <span id="statusText">Disconnected</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="conversation-selector">
+            <input type="text" id="conversationId" placeholder="Conversation ID (leave empty to create new)">
+            <button onclick="loadConversation()">Load Conversation</button>
+            <button onclick="createNewConversation()">New Conversation</button>
+        </div>
+
+        <div class="messages-container" id="messagesContainer">
+            <div class="empty-state">
+                Set your user identifier and create/load a conversation to start chatting
+            </div>
+        </div>
+
+        <div class="input-area">
+            <input 
+                type="text" 
+                id="messageInput" 
+                placeholder="Type your message..." 
+                onkeypress="handleKeyPress(event)"
+                disabled
+            >
+            <button id="sendButton" onclick="sendMessage()" disabled>Send</button>
+        </div>
+    </div>
+
+    <script>
+        const API_BASE = 'http://localhost:8000/api/v1';
+        let currentUserId = null;
+        let currentConversationId = null;
+        let eventSource = null;
+        let lastEventId = null;
+
+        // Client-side contact database and search function
+        const CONTACTS_DB = [
+            {"name": "John Doe", "account_number": "1234567890", "bank": "Chase", "email": "john.doe@email.com"},
+            {"name": "John Doe Jr.", "account_number": "1234567899", "bank": "Chase", "email": "john.doe.jr@email.com"},
+            {"name": "Jane Smith", "account_number": "0987654321", "bank": "Bank of America", "email": "jane.smith@email.com"},
+            {"name": "Bob Johnson", "account_number": "5555555555", "bank": "Wells Fargo", "email": "bob.johnson@email.com"},
+        ];
+
+        function search_contact(query) {
+            console.log('Client-side search_contact called with query:', query);
+            const query_lower = query.toLowerCase().trim();
+            
+            if (!query_lower) {
+                console.log('Empty query, returning empty array');
+                return [];
+            }
+            
+            console.log(`Searching ${CONTACTS_DB.length} contacts for partial matches`);
+            const matching_contacts = [];
+            
+            for (const contact of CONTACTS_DB) {
+                const contact_name_lower = contact.name.toLowerCase();
+                const name_match = query_lower.includes(contact_name_lower) || contact_name_lower.includes(query_lower);
+                
+                if (name_match) {
+                    console.log(`Partial match found: '${query}' matches '${contact.name}'`);
+                    matching_contacts.push(contact);
+                }
+            }
+            
+            if (matching_contacts.length > 0) {
+                console.log(`Found ${matching_contacts.length} matching contact(s) for query: ${query}`);
+            } else {
+                console.log(`No contacts found for query: ${query}, returning empty array`);
+            }
+            
+            return matching_contacts;
+        }
+
+        // Initialize
+        window.addEventListener('load', () => {
+            // Try to load user from localStorage
+            const savedUser = localStorage.getItem('chatUserId');
+            const savedIdentifier = localStorage.getItem('chatUserIdentifier');
+            if (savedUser && savedIdentifier) {
+                currentUserId = savedUser;
+                document.getElementById('userIdentifier').value = savedIdentifier;
+            }
+        });
+
+        async function setUser() {
+            const identifier = document.getElementById('userIdentifier').value.trim();
+            if (!identifier) {
+                alert('Please enter an identifier');
+                return;
+            }
+
+            try {
+                // Try to get existing user or create new one
+                const response = await fetch(`${API_BASE}/users/`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ identifier })
+                });
+
+                if (response.ok) {
+                    const user = await response.json();
+                    currentUserId = user.id;
+                    localStorage.setItem('chatUserId', user.id);
+                    localStorage.setItem('chatUserIdentifier', identifier);
+                    alert('User set successfully!');
+                } else if (response.status === 409) {
+                    // User already exists, try to find them
+                    const usersResponse = await fetch(`${API_BASE}/index/users?identifier=${encodeURIComponent(identifier)}`);
+                    if (usersResponse.ok) {
+                        const users = await usersResponse.json();
+                        if (users.length > 0) {
+                            currentUserId = users[0].id;
+                            localStorage.setItem('chatUserId', users[0].id);
+                            localStorage.setItem('chatUserIdentifier', identifier);
+                            alert('User loaded successfully!');
+                        }
+                    }
+                }
+            } catch (error) {
+                console.error('Error setting user:', error);
+                alert('Error setting user: ' + error.message);
+            }
+        }
+
+        async function createNewConversation() {
+            if (!currentUserId) {
+                alert('Please set your user identifier first');
+                return;
+            }
+
+            try {
+                const response = await fetch(`${API_BASE}/conversations/`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        user_id: currentUserId,
+                        metadata: { created_via: 'web_chat' }
+                    })
+                });
+
+                if (response.ok) {
+                    const conversation = await response.json();
+                    currentConversationId = conversation.id;
+                    document.getElementById('conversationId').value = conversation.id;
+                    localStorage.setItem('chatConversationId', conversation.id);
+                    
+                    // Load messages and start streaming
+                    await loadConversationMessages();
+                    startMessageStream();
+                    enableInput();
+                } else {
+                    const error = await response.json();
+                    alert('Error creating conversation: ' + (error.detail || 'Unknown error'));
+                }
+            } catch (error) {
+                console.error('Error creating conversation:', error);
+                alert('Error creating conversation: ' + error.message);
+            }
+        }
+
+        async function loadConversation() {
+            const conversationId = document.getElementById('conversationId').value.trim();
+            if (!conversationId) {
+                alert('Please enter a conversation ID');
+                return;
+            }
+
+            currentConversationId = conversationId;
+            localStorage.setItem('chatConversationId', conversationId);
+            
+            await loadConversationMessages();
+            startMessageStream();
+            enableInput();
+        }
+
+        async function loadConversationMessages() {
+            if (!currentConversationId) {
+                console.log('No conversation ID, skipping message load');
+                return;
+            }
+
+            try {
+                console.log('Loading messages for conversation:', currentConversationId);
+                const response = await fetch(`${API_BASE}/messages/?conversation_id=${currentConversationId}`);
+                if (response.ok) {
+                    const messages = await response.json();
+                    console.log('Loaded messages:', messages.length);
+                    displayMessages(messages);
+                } else {
+                    console.error('Failed to load messages:', response.status, response.statusText);
+                    const error = await response.text();
+                    console.error('Error details:', error);
+                }
+            } catch (error) {
+                console.error('Error loading messages:', error);
+                alert('Error loading messages: ' + error.message);
+            }
+        }
+
+        function displayMessages(messages) {
+            const container = document.getElementById('messagesContainer');
+            container.innerHTML = '';
+
+            if (messages.length === 0) {
+                container.innerHTML = '<div class="empty-state">No messages yet. Start the conversation!</div>';
+                return;
+            }
+
+            messages.forEach(message => {
+                addMessageToUI(message);
+            });
+
+            scrollToBottom();
+        }
+
+        function addMessageToUI(message) {
+            const container = document.getElementById('messagesContainer');
+            
+            // Remove empty state if it exists
+            const emptyState = container.querySelector('.empty-state');
+            if (emptyState) {
+                emptyState.remove();
+            }
+
+            // Check if message already exists to avoid duplicates
+            const existingMsg = document.getElementById(`msg-${message.id}`);
+            if (existingMsg) {
+                console.log('Message already displayed:', message.id);
+                return;
+            }
+
+            const messageDiv = document.createElement('div');
+            messageDiv.className = `message ${message.role}`;
+            messageDiv.id = `msg-${message.id}`;
+
+            const header = document.createElement('div');
+            header.className = 'message-header';
+            const timestamp = message.created_at ? new Date(message.created_at).toLocaleTimeString() : '';
+            header.textContent = `${message.role.charAt(0).toUpperCase() + message.role.slice(1)} ${timestamp}`;
+
+            const bubble = document.createElement('div');
+            bubble.className = 'message-bubble';
+
+            const content = document.createElement('div');
+            content.className = 'message-content';
+            if (message.message) {
+                // Support basic markdown/line breaks
+                content.innerHTML = message.message.replace(/\n/g, '<br>');
+            } else {
+                content.innerHTML = '<em style="color: #999;">[No message text]</em>';
+            }
+
+            const typeBadge = document.createElement('span');
+            typeBadge.className = 'message-type-badge';
+            typeBadge.textContent = message.type || 'text';
+
+            bubble.appendChild(header);
+            bubble.appendChild(content);
+            bubble.appendChild(typeBadge);
+
+            if (message.tool_descriptor) {
+                const toolDiv = document.createElement('div');
+                toolDiv.className = 'tool-descriptor';
+                toolDiv.textContent = JSON.stringify(message.tool_descriptor, null, 2);
+                bubble.appendChild(toolDiv);
+                
+                // Check if this is a client-side tool call that we need to execute
+                if (message.type === 'tool_call' && message.tool_descriptor.client_side) {
+                    const functionName = message.tool_descriptor.function_name;
+                    const params = message.tool_descriptor.parameters;
+                    
+                    console.log(`Detected client-side tool call: ${functionName}`, params);
+                    
+                    // Execute the client-side function
+                    if (functionName === 'search_contact' && params && params.query) {
+                        console.log(`Executing search_contact with query: ${params.query}`);
+                        const results = search_contact(params.query);
+                        console.log('Search results:', results);
+                        
+                        // Send results back to server as a new message
+                        sendToolCallResults(message.id, functionName, results);
+                    }
+                }
+            }
+
+            messageDiv.appendChild(bubble);
+            container.appendChild(messageDiv);
+            
+            // Scroll to bottom after a brief delay to ensure DOM is updated
+            setTimeout(scrollToBottom, 100);
+            
+            console.log('Message added to UI:', message.id, message.message);
+        }
+
+        async function sendToolCallResults(toolCallMessageId, functionName, results) {
+            if (!currentConversationId) {
+                console.error('No conversation ID, cannot send tool call results');
+                return;
+            }
+
+            try {
+                console.log(`Sending tool call results for ${functionName} back to server`);
+                
+                // Create a message with the tool results
+                const response = await fetch(`${API_BASE}/messages/`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        conversation_id: currentConversationId,
+                        message: JSON.stringify(results, null, 2),
+                        role: 'user',  // User sends the results back
+                        type: 'text',
+                        tool_descriptor: {
+                            tool_call_id: toolCallMessageId,
+                            function_name: functionName,
+                            results: results
+                        }
+                    })
+                });
+
+                if (response.ok) {
+                    const resultMessage = await response.json();
+                    console.log('Tool call results sent successfully:', resultMessage.id);
+                    // The message will appear via SSE stream
+                } else {
+                    const error = await response.json();
+                    console.error('Error sending tool call results:', error);
+                }
+            } catch (error) {
+                console.error('Error sending tool call results:', error);
+            }
+        }
+
+        function startMessageStream() {
+            if (!currentConversationId) return;
+
+            // Close existing stream
+            if (eventSource) {
+                eventSource.close();
+            }
+
+            let url = `${API_BASE}/messages/stream?conversation_id=${currentConversationId}`;
+            if (lastEventId) {
+                url += `&last_event_id=${lastEventId}`;
+            }
+
+            eventSource = new EventSource(url);
+
+            eventSource.onopen = () => {
+                updateStatus('Connected', true);
+            };
+
+            eventSource.onmessage = (event) => {
+                try {
+                    const data = JSON.parse(event.data);
+                    console.log('SSE event received:', data.type, event.data);
+                    
+                    if (data.type === 'message') {
+                        // Check if message already exists to avoid duplicates
+                        const existingMsg = document.getElementById(`msg-${data.data.id}`);
+                        if (!existingMsg) {
+                            console.log('New message from SSE:', data.data.id, data.data);
+                            addMessageToUI(data.data);
+                            lastEventId = event.lastEventId || data.data.id;
+                        } else {
+                            console.log('Message already exists, skipping:', data.data.id);
+                        }
+                    } else if (data.type === 'connected') {
+                        console.log('SSE connected at:', data.timestamp);
+                    }
+                } catch (e) {
+                    console.error('Error parsing SSE event:', e, event.data);
+                }
+            };
+            
+            // Also listen for custom event types
+            eventSource.addEventListener('message', (event) => {
+                console.log('SSE message event:', event);
+            });
+
+            eventSource.onerror = (error) => {
+                console.error('SSE error:', error);
+                updateStatus('Disconnected', false);
+            };
+        }
+
+        async function sendMessage() {
+            const input = document.getElementById('messageInput');
+            const messageText = input.value.trim();
+
+            if (!messageText || !currentConversationId) return;
+
+            // Disable input while sending
+            input.disabled = true;
+            document.getElementById('sendButton').disabled = true;
+
+            // Clear input immediately for better UX
+            input.value = '';
+
+            try {
+                const response = await fetch(`${API_BASE}/messages/`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        conversation_id: currentConversationId,
+                        message: messageText,
+                        role: 'user',
+                        type: 'text'
+                    })
+                });
+
+                if (response.ok) {
+                    const newMessage = await response.json();
+                    // Add message to UI immediately
+                    addMessageToUI(newMessage);
+                    lastEventId = newMessage.id;
+                    console.log('Message sent and displayed:', newMessage);
+                } else {
+                    const error = await response.json();
+                    alert('Error sending message: ' + (error.detail || 'Unknown error'));
+                    // Restore input text on error
+                    input.value = messageText;
+                }
+            } catch (error) {
+                console.error('Error sending message:', error);
+                alert('Error sending message: ' + error.message);
+                // Restore input text on error
+                input.value = messageText;
+            } finally {
+                input.disabled = false;
+                document.getElementById('sendButton').disabled = false;
+                input.focus();
+            }
+        }
+
+        function handleKeyPress(event) {
+            if (event.key === 'Enter') {
+                sendMessage();
+            }
+        }
+
+        function enableInput() {
+            document.getElementById('messageInput').disabled = false;
+            document.getElementById('sendButton').disabled = false;
+            document.getElementById('messageInput').focus();
+        }
+
+        function updateStatus(text, connected) {
+            const indicator = document.getElementById('statusIndicator');
+            const statusText = document.getElementById('statusText');
+            
+            indicator.className = `status-indicator ${connected ? 'connected' : 'disconnected'}`;
+            statusText.textContent = text;
+        }
+
+        function scrollToBottom() {
+            const container = document.getElementById('messagesContainer');
+            container.scrollTop = container.scrollHeight;
+        }
+
+        // Cleanup on page unload
+        window.addEventListener('beforeunload', () => {
+            if (eventSource) {
+                eventSource.close();
+            }
+        });
+    </script>
+</body>
+</html>

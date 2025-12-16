@@ -5,6 +5,8 @@ import time
 from typing import List, Dict, Any, Callable, Optional
 from uuid import UUID
 
+logger = logging.getLogger(__name__)
+
 # Import custom ClientReAct agent
 try:
     from .client_react_agent import ClientReAct, ClientToolPendingException
@@ -19,9 +21,58 @@ try:
         log_tool_call, log_agent_run, is_mlflow_enabled
     )
     _mlflow_available = True
+    # Try to import MLflow tracing directly - use the same check as mlflow_tracker
+    # In MLflow 3.x, use mlflow.trace (not from mlflow.tracing)
+    try:
+        import mlflow
+        mlflow_version = getattr(mlflow, '__version__', 'unknown')
+        logger.info(f"MLflow version: {mlflow_version}")
+        
+        # Check if mlflow.trace exists (MLflow 3.x style)
+        if hasattr(mlflow, 'trace'):
+            _mlflow_tracing_available = True
+            trace = mlflow.trace  # Use as decorator or context manager
+            logger.info("Found mlflow.trace - using MLflow 3.x API")
+            
+            # Try to import SpanKind
+            try:
+                from mlflow.tracing import SpanKind
+            except ImportError:
+                try:
+                    from mlflow.tracing.span import SpanKind
+                except ImportError:
+                    # Create a simple enum-like class
+                    class SpanKind:
+                        LLM = "LLM"
+                        TOOL = "TOOL"
+                        CHAIN = "CHAIN"
+            
+            # Try to get update_current_trace
+            try:
+                from mlflow import update_current_trace
+            except ImportError:
+                try:
+                    from mlflow.tracing import update_current_trace
+                except ImportError:
+                    update_current_trace = None
+            
+            logger.info("MLflow tracing imports successful (MLflow 3.x style)")
+        else:
+            # Try old API (MLflow 2.8-2.x)
+            try:
+                from mlflow.tracing import trace, SpanKind
+                _mlflow_tracing_available = True
+                logger.info("Found mlflow.tracing.trace - using MLflow 2.x API")
+            except ImportError:
+                _mlflow_tracing_available = False
+                logger.error("Could not find trace function in MLflow")
+    except Exception as e:
+        _mlflow_tracing_available = False
+        logger.error(f"MLflow tracing not available (error: {e})", exc_info=True)
 except ImportError:
     logger.warning("MLflow tracking not available")
     _mlflow_available = False
+    _mlflow_tracing_available = False
     # Create no-op functions
     def track_llm_call(*args, **kwargs):
         from contextlib import nullcontext
@@ -31,8 +82,6 @@ except ImportError:
     def log_tool_call(*args, **kwargs): pass
     def log_agent_run(*args, **kwargs): pass
     def is_mlflow_enabled(): return False
-
-logger = logging.getLogger(__name__)
 
 # Try to configure LM, but handle errors gracefully
 try:
@@ -246,22 +295,190 @@ def transfer_money(question: str, conversation_id: Optional[UUID] = None) -> str
             log_agent_run(conversation_id, question, error=error_msg, status="agent_not_available")
         return error_msg
     
-    # Track LLM call with MLflow
+    # Track LLM call with MLflow - create a trace for the entire agent execution
     start_time = time.time()
-    with track_llm_call(
-        conversation_id=conversation_id,
-        user_message=question,
-        agent_name="ClientReAct",
-        model="bedrock/us.amazon.nova-pro-v1:0"
-    ) if _mlflow_available else track_llm_call():
+    
+    # Debug: Check MLflow status
+    logger.info(f"MLflow status: _mlflow_available={_mlflow_available}, _mlflow_tracing_available={_mlflow_tracing_available}")
+    if _mlflow_available:
+        logger.info(f"MLflow enabled check: {is_mlflow_enabled()}")
+    
+    # Create trace wrapper for the agent call
+    if _mlflow_available and _mlflow_tracing_available:
         try:
-            logger.info("Calling ClientReAct agent with question")
-            logger.debug(f"Question details: length={len(question)}, preview={question[:200]}")
+            import mlflow
+            # Use the trace function we imported at module level
+            # In MLflow 3.x, it's mlflow.trace, in 2.x it's from mlflow.tracing
+            if hasattr(mlflow, 'trace'):
+                trace = mlflow.trace  # MLflow 3.x
+            else:
+                from mlflow.tracing import trace  # MLflow 2.x
             
-            # Log prompt to MLflow
-            if _mlflow_available:
-                log_llm_prompt(question, role="user", conversation_id=str(conversation_id) if conversation_id else None)
+            # Import SpanKind
+            try:
+                from mlflow.tracing import SpanKind
+            except ImportError:
+                class SpanKind:
+                    LLM = "LLM"
+                    TOOL = "TOOL"
+                    CHAIN = "CHAIN"
             
+            # Import update_current_trace
+            try:
+                from mlflow import update_current_trace
+            except ImportError:
+                try:
+                    from mlflow.tracing import update_current_trace
+                except ImportError:
+                    update_current_trace = None
+                    logger.warning("update_current_trace not available")
+            
+            # Ensure we're in an active experiment context
+            # Traces need to be created within an active run or experiment
+            try:
+                current_experiment = mlflow.get_experiment_by_name("ai_banking_llm_calls")
+                if current_experiment:
+                    mlflow.set_experiment("ai_banking_llm_calls")
+            except:
+                pass
+            
+            # Create trace name
+            trace_name = f"transfer_money"
+            if conversation_id:
+                trace_name = f"{trace_name}_{str(conversation_id)[:8]}"
+            
+            logger.info(f"Creating MLflow trace: {trace_name} for session: {conversation_id}")
+            
+            # Use MLflow 3.x API: mlflow.start_span creates a top-level span (which creates a trace)
+            # In MLflow 3.x, trace is a decorator, so we use start_span as context manager
+            if hasattr(mlflow, 'start_span'):
+                # MLflow 3.x: use start_span to create a trace (top-level span)
+                with mlflow.start_span(name=trace_name, attributes={
+                    "agent_name": "ClientReAct",
+                    "model": "bedrock/us.amazon.nova-pro-v1:0",
+                    "conversation_id": str(conversation_id) if conversation_id else None,
+                    "question_length": len(question)
+                }) as span_obj:
+                    trace_obj = span_obj  # The span object is our trace_obj
+                    
+                    # Set session and user metadata for grouping traces
+                    if conversation_id:
+                        try:
+                            update_current_trace(
+                                metadata={
+                                    "mlflow.trace.session": str(conversation_id),
+                                    "mlflow.trace.user": "user",
+                                }
+                            )
+                            logger.info(f"Set MLflow trace metadata: session={conversation_id}, user=user")
+                        except Exception as e:
+                            logger.warning(f"Could not set MLflow trace metadata: {e}", exc_info=True)
+                    
+                    # Add question as input - in MLflow 3.x, set inputs directly on the span
+                    if hasattr(trace_obj, 'set_inputs'):
+                        trace_obj.set_inputs({"question": question[:2000]})
+                    elif hasattr(trace_obj, 'span'):
+                        # Old API (MLflow 2.x) - use span method
+                        with trace_obj.span(name="user_question", span_type=SpanKind.LLM) as span:
+                            span.set_inputs({"question": question[:2000]})
+                    
+                    try:
+                        logger.info("Calling ClientReAct agent with question")
+                        logger.debug(f"Question details: length={len(question)}, preview={question[:200]}")
+                        
+                        result = react_agent(question=question)
+                        
+                        # Check if result is None (client tool pending)
+                        if result is None:
+                            logger.info("ClientReAct agent returned None (client tool pending), agent execution paused")
+                            # Log client tool pending in trace
+                            if hasattr(trace_obj, 'set_outputs'):
+                                trace_obj.set_outputs({"status": "client_tool_pending"})
+                            elif hasattr(trace_obj, 'span'):
+                                with trace_obj.span(name="client_tool_pending", span_type=SpanKind.LLM) as span:
+                                    span.set_outputs({"status": "client_tool_pending"})
+                            logger.info("MLflow trace completed (client tool pending)")
+                            return None
+                        
+                        logger.info("ClientReAct agent returned result")
+                        logger.debug(f"Result type: {type(result)}, has answer: {hasattr(result, 'answer')}")
+                        
+                        if hasattr(result, 'answer'):
+                            answer = result.answer
+                            logger.info(f"Agent answer generated (length: {len(answer)})")
+                            logger.debug(f"Answer preview: {answer[:200]}...")
+                            
+                            # Add answer as output span
+                            latency = time.time() - start_time
+                            if hasattr(trace_obj, 'set_outputs'):
+                                trace_obj.set_outputs({"answer": answer[:2000]})
+                                if hasattr(trace_obj, 'set_attribute'):
+                                    trace_obj.set_attribute("answer_length", len(answer))
+                                    trace_obj.set_attribute("latency_seconds", latency)
+                            elif hasattr(trace_obj, 'span'):
+                                with trace_obj.span(name="agent_answer", span_type=SpanKind.LLM) as span:
+                                    span.set_outputs({"answer": answer[:2000]})
+                                    span.set_attribute("answer_length", len(answer))
+                                    span.set_attribute("latency_seconds", latency)
+                            
+                            logger.info(f"MLflow trace completed: session={conversation_id}, latency={latency:.2f}s")
+                            return answer
+                        else:
+                            logger.warning(f"Result object doesn't have 'answer' attribute: {dir(result)}")
+                            answer = str(result)
+                            if hasattr(trace_obj, 'set_outputs'):
+                                trace_obj.set_outputs({"response": answer[:2000]})
+                            elif hasattr(trace_obj, 'span'):
+                                with trace_obj.span(name="agent_response", span_type=SpanKind.LLM) as span:
+                                    span.set_outputs({"response": answer[:2000]})
+                            logger.info("MLflow trace completed (unexpected result format)")
+                            return answer
+                            
+                    except ClientToolPendingException as e:
+                        # Client tool was called - agent execution paused
+                        logger.info(f"Client tool pending: {e.function_name} (tool_call_id: {e.tool_call_id}), agent execution paused")
+                        if hasattr(trace_obj, 'set_outputs'):
+                            trace_obj.set_outputs({
+                                "status": "client_tool_pending",
+                                "tool_call_id": e.tool_call_id,
+                                "function_name": e.function_name
+                            })
+                        elif hasattr(trace_obj, 'span'):
+                            with trace_obj.span(name="client_tool_pending", span_type=SpanKind.LLM) as span:
+                                span.set_outputs({
+                                    "status": "client_tool_pending",
+                                    "tool_call_id": e.tool_call_id,
+                                    "function_name": e.function_name
+                                })
+                        logger.info("MLflow trace completed (client tool pending exception)")
+                        return None
+                    except Exception as e:
+                        # Log error in trace
+                        logger.error(f"Error in agent execution: {e}", exc_info=True)
+                        error_msg = f"Error processing request: {str(e)}"
+                        if hasattr(trace_obj, 'set_outputs'):
+                            trace_obj.set_outputs({"error": error_msg[:1000]})
+                        elif hasattr(trace_obj, 'span'):
+                            with trace_obj.span(name="agent_error", span_type=SpanKind.LLM) as span:
+                                span.set_outputs({"error": error_msg[:1000]})
+                        logger.info("MLflow trace completed (error)")
+                        return error_msg
+                    # Trace context ends here, which will automatically log it to MLflow
+        except ImportError as e:
+            logger.warning(f"MLflow tracing not available: {e}, using basic tracking")
+            # Fall through to basic tracking
+            pass
+        except Exception as e:
+            logger.error(f"Error in MLflow tracing: {e}", exc_info=True)
+            # Fall through to basic tracking
+            pass
+    
+    # Fallback to basic tracking or no tracking
+    if not (_mlflow_available and _mlflow_tracing_available):
+        logger.info("Calling ClientReAct agent with question (fallback mode)")
+        logger.debug(f"Question details: length={len(question)}, preview={question[:200]}")
+        
+        try:
             result = react_agent(question=question)
             
             # Check if result is None (client tool pending)
@@ -279,7 +496,7 @@ def transfer_money(question: str, conversation_id: Optional[UUID] = None) -> str
                 logger.info(f"Agent answer generated (length: {len(answer)})")
                 logger.debug(f"Answer preview: {answer[:200]}...")
                 
-                # Log response to MLflow
+                # Log response to MLflow (basic tracking)
                 if _mlflow_available:
                     latency = time.time() - start_time
                     log_llm_response(

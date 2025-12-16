@@ -67,19 +67,43 @@ class ClientReAct(dspy.ReAct):
     
     def _wrap_client_tool(self, tool: Callable) -> Callable:
         """
-        Wrap a client tool to preserve metadata.
+        Wrap a client tool to preserve metadata and ensure exceptions propagate correctly.
         The tool itself is responsible for raising ClientToolPendingException.
         
         Args:
             tool: The original client tool function
             
         Returns:
-            Wrapped function (just passes through, tool raises exception itself)
+            Wrapped function that ensures ClientToolPendingException propagates correctly
         """
         def wrapped_tool(*args, **kwargs):
             logger.info(f"Client tool {tool.__name__} called with args={args}, kwargs={kwargs}")
-            # Just call the original tool - it will raise ClientToolPendingException if needed
-            return tool(*args, **kwargs)
+            try:
+                # Call the original tool - it will raise ClientToolPendingException if needed
+                result = tool(*args, **kwargs)
+                # If we get here, the tool returned a value (shouldn't happen for client tools)
+                logger.warning(f"Client tool {tool.__name__} returned a value instead of raising ClientToolPendingException: {result}")
+                # For client tools, we should always raise an exception
+                # If the tool didn't raise, something went wrong - raise it now
+                raise ClientToolPendingException(
+                    tool_call_id="no_tool_call_id",
+                    function_name=tool.__name__,
+                    parameters=kwargs if kwargs else (dict(zip(tool.__code__.co_varnames[:tool.__code__.co_argcount], args)) if args else {})
+                )
+            except ClientToolPendingException as e:
+                # Re-raise to ensure it propagates
+                logger.info(f"Client tool {tool.__name__} raised ClientToolPendingException, propagating")
+                raise
+            except Exception as e:
+                # Wrap other exceptions to ensure they don't get caught as tool failures
+                logger.error(f"Client tool {tool.__name__} raised unexpected exception: {e}", exc_info=True)
+                # For client tools, we should raise ClientToolPendingException even on errors
+                # This prevents the agent from retrying
+                raise ClientToolPendingException(
+                    tool_call_id="error",
+                    function_name=tool.__name__,
+                    parameters=kwargs if kwargs else (dict(zip(tool.__code__.co_varnames[:tool.__code__.co_argcount], args)) if args else {})
+                ) from e
         
         # Preserve function metadata
         wrapped_tool.__name__ = tool.__name__

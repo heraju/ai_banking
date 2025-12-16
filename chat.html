@@ -338,7 +338,7 @@
         let eventSource = null;
         let lastEventId = null;
 
-        // Client-side contact database and search function
+        // Client-side contact database (same as server-side for consistency)
         const CONTACTS_DB = [
             {"name": "John Doe", "account_number": "1234567890", "bank": "Chase", "email": "john.doe@email.com"},
             {"name": "John Doe Jr.", "account_number": "1234567899", "bank": "Chase", "email": "john.doe.jr@email.com"},
@@ -375,6 +375,66 @@
             }
             
             return matching_contacts;
+        }
+
+        function initiate_transfer(recipient_name, amount, account_number = null, description = "") {
+            console.log('Client-side initiate_transfer called:', { recipient_name, amount, account_number, description });
+            
+            // Validate amount
+            if (amount <= 0) {
+                console.warning('Invalid transfer amount:', amount);
+                return { "error": "Transfer amount must be positive" };
+            }
+            
+            // If account number not provided, search for contact
+            let recipient = null;
+            if (account_number) {
+                console.log('Searching by account number:', account_number);
+                recipient = CONTACTS_DB.find(contact => contact.account_number === account_number);
+                if (recipient) {
+                    console.log('Recipient found by account number:', recipient.name);
+                }
+            } else {
+                console.log('Searching by recipient name:', recipient_name);
+                const nameLower = recipient_name.toLowerCase();
+                recipient = CONTACTS_DB.find(contact => 
+                    contact.name.toLowerCase().includes(nameLower)
+                );
+                if (recipient) {
+                    console.log('Recipient found by name:', recipient.name);
+                }
+            }
+            
+            if (!recipient) {
+                console.warning('Recipient not found:', recipient_name);
+                return { "error": `Recipient '${recipient_name}' not found` };
+            }
+            
+            // Simulate transfer initiation
+            // Generate a transfer ID (simple hash-based approach)
+            const transferIdSeed = `${recipient_name}${amount}${Date.now()}`;
+            let hash = 0;
+            for (let i = 0; i < transferIdSeed.length; i++) {
+                const char = transferIdSeed.charCodeAt(i);
+                hash = ((hash << 5) - hash) + char;
+                hash = hash & hash; // Convert to 32-bit integer
+            }
+            const transfer_id = `TXN${Math.abs(hash % 1000000).toString().padStart(6, '0')}`;
+            console.log('Generating transfer ID:', transfer_id);
+            
+            const result = {
+                "status": "success",
+                "transfer_id": transfer_id,
+                "recipient": recipient.name,
+                "account_number": recipient.account_number,
+                "bank": recipient.bank,
+                "amount": amount,
+                "description": description,
+                "message": `Transfer of $${amount.toFixed(2)} to ${recipient.name} initiated successfully`
+            };
+            
+            console.log('Transfer initiated successfully:', transfer_id, 'for $' + amount, 'to', recipient.name);
+            return result;
         }
 
         // Initialize
@@ -582,6 +642,18 @@
                         console.log(`Executing search_contact with query: ${params.query}`);
                         const results = search_contact(params.query);
                         console.log('Search results:', results);
+                        
+                        // Send results back to server as a new message
+                        sendToolCallResults(message.id, functionName, results);
+                    } else if (functionName === 'initiate_transfer' && params) {
+                        console.log(`Executing initiate_transfer with params:`, params);
+                        const results = initiate_transfer(
+                            params.recipient_name,
+                            params.amount,
+                            params.account_number || null,
+                            params.description || ""
+                        );
+                        console.log('Transfer results:', results);
                         
                         // Send results back to server as a new message
                         sendToolCallResults(message.id, functionName, results);

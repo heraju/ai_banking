@@ -260,6 +260,15 @@ class AutoResponseService:
         
         logger.info(f"Processing tool_call response for tool_call_id: {tool_call_id}, function: {function_name}")
         
+        # Clear the pending tool call from tracking
+        try:
+            from agents.money_transfer_agent import clear_pending_tool_call
+            clear_pending_tool_call(conversation_id, function_name, tool_response_message.tool_descriptor.get('parameters', {}))
+        except ImportError:
+            logger.debug("Could not import clear_pending_tool_call")
+        except Exception as e:
+            logger.warning(f"Error clearing pending tool call: {e}")
+        
         # Get conversation history including the tool_call response
         from app.schemas.message import MessageFilter
         filters = MessageFilter(conversation_id=conversation_id)

@@ -1,0 +1,26 @@
+.git
+.gitignore
+__pycache__
+*.pyc
+*.pyo
+*.pyd
+*.pytest_cache
+.mypy_cache
+.pytype
+.pyre
+.venv
+venv
+.env
+.env.*
+.DS_Store
+.idea
+.vscode
+mlruns
+mlflow.db
+*.db
+*.sqlite
+*.sqlite3
+
+# If you generate local artifacts
+dist
+build

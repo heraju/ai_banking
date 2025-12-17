@@ -426,29 +426,82 @@ def log_llm_response(
                 # Fall through to basic logging
         
         # Fallback to basic logging if no active trace or tracing not available
-        mlflow.log_text(response, "response.txt")
-        mlflow.log_param("response_length", len(response))
-        
-        if token_count is not None:
-            mlflow.log_metric("total_tokens", token_count)
-        if input_tokens is not None:
-            mlflow.log_metric("input_tokens", input_tokens)
-        if output_tokens is not None:
-            mlflow.log_metric("output_tokens", output_tokens)
-        if model:
-            mlflow.log_param("model", model)
-        
-        for key, value in kwargs.items():
-            mlflow.log_param(f"response_{key}", str(value)[:500])
+        # Use nested run to avoid parameter conflicts - each call gets a unique nested run
+        import uuid
+        try:
+            active_run = mlflow.active_run()
+            # Create unique run name with timestamp and UUID to avoid conflicts
+            unique_id = str(uuid.uuid4())[:8]
+            run_name = f"llm_response_{int(time.time() * 1000)}_{unique_id}"
+            
+            if active_run:
+                # We're in an active run, use nested run to avoid conflicts
+                with mlflow.start_run(nested=True, run_name=run_name) as nested_run:
+                    mlflow.log_text(response, "response.txt")
+                    mlflow.log_metric("response_length", len(response))
+                    
+                    if token_count is not None:
+                        mlflow.log_metric("total_tokens", token_count)
+                    if input_tokens is not None:
+                        mlflow.log_metric("input_tokens", input_tokens)
+                    if output_tokens is not None:
+                        mlflow.log_metric("output_tokens", output_tokens)
+                    if model:
+                        mlflow.log_param("model", model)
+                    
+                    # Log kwargs as metrics where possible to avoid param conflicts
+                    for key, value in kwargs.items():
+                        try:
+                            # Try to convert to numeric for metrics
+                            numeric_value = float(value) if isinstance(value, (int, float)) else None
+                            if numeric_value is not None:
+                                mlflow.log_metric(f"response_{key}", numeric_value)
+                            else:
+                                mlflow.log_param(f"response_{key}", str(value)[:500])
+                        except (ValueError, TypeError):
+                            mlflow.log_param(f"response_{key}", str(value)[:500])
+            else:
+                # No active run, create a new one
+                with mlflow.start_run(run_name=run_name) as run:
+                    mlflow.log_text(response, "response.txt")
+                    mlflow.log_metric("response_length", len(response))
+                    
+                    if token_count is not None:
+                        mlflow.log_metric("total_tokens", token_count)
+                    if input_tokens is not None:
+                        mlflow.log_metric("input_tokens", input_tokens)
+                    if output_tokens is not None:
+                        mlflow.log_metric("output_tokens", output_tokens)
+                    if model:
+                        mlflow.log_param("model", model)
+                    
+                    # Log kwargs as metrics where possible to avoid param conflicts
+                    for key, value in kwargs.items():
+                        try:
+                            numeric_value = float(value) if isinstance(value, (int, float)) else None
+                            if numeric_value is not None:
+                                mlflow.log_metric(f"response_{key}", numeric_value)
+                            else:
+                                mlflow.log_param(f"response_{key}", str(value)[:500])
+                        except (ValueError, TypeError):
+                            mlflow.log_param(f"response_{key}", str(value)[:500])
+        except Exception as run_error:
+            logger.debug(f"Could not create nested run for response logging: {run_error}")
+            # Last resort: try to log as metric only (metrics can be logged multiple times)
+            try:
+                mlflow.log_metric("response_length", len(response))
+                if token_count is not None:
+                    mlflow.log_metric("total_tokens", token_count)
+            except Exception as metric_error:
+                logger.debug(f"Could not log metrics: {metric_error}")
             
     except Exception as e:
         logger.error(f"Error logging LLM response to MLflow: {e}", exc_info=True)
-        # Fallback to basic logging
+        # Fallback: try to log as metric only (metrics can be logged multiple times)
         try:
-            mlflow.log_text(response, "response.txt")
-            mlflow.log_param("response_length", len(response))
-        except:
-            pass
+            mlflow.log_metric("response_length", len(response))
+        except Exception as metric_error:
+            logger.debug(f"Could not log response_length metric: {metric_error}")
 
 
 def log_tool_call(function_name: str, parameters: Dict[str, Any], result: Any = None, **kwargs):
